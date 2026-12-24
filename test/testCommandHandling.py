@@ -6,7 +6,7 @@ def empty_command() -> bn.Command:
 	return bn.Command()
 
 def random_command() -> bn.Command:
-	randomBytes = bytes(random.getrandbits(8) for _ in range(bn.B_COMMAND_STRUCT_SIZE))
+	randomBytes = bytearray(random.getrandbits(8) for _ in range(bn.B_COMMAND_STRUCT_SIZE))
 	command = bn.Command(randomBytes)
 	return command
 

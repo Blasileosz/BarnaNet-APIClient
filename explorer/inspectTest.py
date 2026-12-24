@@ -1,7 +1,7 @@
 import inspect
+from typing import TypeVar, Type
 import commonBarnaNet as bn
 import alarmService
-from typing import TypeVar, Type
 
 def testClassInspect():
 	members = inspect.getmembers(alarmService.AlarmService, predicate=inspect.isfunction)

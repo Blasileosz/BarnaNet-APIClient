@@ -1,17 +1,38 @@
+import enum
 import socket
 
-SerializeDWORD = lambda n, signed = False : [int(i) for i in n.to_bytes(4, byteorder='big', signed=signed)]
-SerializeWORD = lambda n, signed = False : [int(i) for i in n.to_bytes(2, byteorder='big', signed=signed)]
-DeserializeDWORD = lambda b, signed = False : int.from_bytes(b, byteorder='big', signed=signed)
-DeserializeWORD = lambda b, signed = False : int.from_bytes(b, byteorder='big', signed=signed)
+def SerializeDWORD(n: int, signed: bool = False) -> list[int]:
+	return [int(i) for i in n.to_bytes(4, byteorder='big', signed=signed)]
+
+def SerializeWORD(n: int, signed: bool = False) -> list[int]:
+	return [int(i) for i in n.to_bytes(2, byteorder='big', signed=signed)]
+
+def DeserializeDWORD(b: bytearray, signed: bool = False) -> int:
+	return int.from_bytes(b, byteorder='big', signed=signed)
+
+def DeserializeWORD(b: bytearray, signed: bool = False) -> int:
+	return int.from_bytes(b, byteorder='big', signed=signed)
 
 B_COMMAND_OP_MASK = 0b11000000
-B_COMMAND_OP_SET = 0b00000000
-B_COMMAND_OP_GET = 0b01000000
-B_COMMAND_OP_RES = 0b10000000
-B_COMMAND_OP_ERR = 0b11000000
-
 B_COMMAND_ID_MASK = 0b00111111
+
+class CommandOP(enum.IntFlag):
+	B_COMMAND_OP_SET = 0b00000000
+	B_COMMAND_OP_GET = 0b01000000
+	B_COMMAND_OP_RES = 0b10000000
+	B_COMMAND_OP_ERR = 0b11000000
+
+def GetCommandOPName(op: CommandOP) -> str:
+	if op == CommandOP.B_COMMAND_OP_SET:
+		return "SET"
+	elif op == CommandOP.B_COMMAND_OP_GET:
+		return "GET"
+	elif op == CommandOP.B_COMMAND_OP_RES:
+		return "RES"
+	elif op == CommandOP.B_COMMAND_OP_ERR:
+		return "ERR"
+	else:
+		raise ValueError()
 
 B_PLACEHOLDER_FROM = 0 # No need to send the from field in the tcp message
 B_PLACEHOLDER_TID = 0 # No need to send the transmission ID field in the tcp message
@@ -21,7 +42,7 @@ B_COMMAND_STRUCT_SIZE = 128
 class Command():
 	_data: bytearray
 
-	def __init__(self, data: bytes = bytes(B_COMMAND_STRUCT_SIZE)):
+	def __init__(self, data: bytearray = bytearray(B_COMMAND_STRUCT_SIZE)):
 		if len(data) == B_COMMAND_STRUCT_SIZE:
 			self._data = bytearray(data)
 		elif 0 < len(data) < B_COMMAND_STRUCT_SIZE:
@@ -30,19 +51,19 @@ class Command():
 		else:
 			raise ValueError("Data doesn't match the command size")
 
-	def SetFrom(self, from_):
+	def SetFrom(self, from_: int):
 		self._data[0] = from_
 
 	def GetFrom(self) -> int:
 		return self._data[0]
 
-	def SetDest(self, dest):
+	def SetDest(self, dest: int):
 		self._data[1] = dest
 
 	def GetDest(self) -> int:
 		return self._data[1]
 
-	def SetHeader(self, op, id):
+	def SetHeader(self, op: CommandOP, id: int):
 		if (op & B_COMMAND_OP_MASK) != op and (id & B_COMMAND_ID_MASK) != id:
 			raise ValueError("Invalid header values")
 		self._data[2] = op | id
@@ -53,7 +74,7 @@ class Command():
 	def GetHeaderID(self) -> int:
 		return self._data[2] & B_COMMAND_ID_MASK
 	
-	def SetTID(self, tid):
+	def SetTID(self, tid: int):
 		self._data[3] = tid
 
 	def GetTID(self) -> int:
@@ -77,8 +98,11 @@ class Command():
 
 		self._data[4 + offset : 4 + offset + 4] = SerializeDWORD(value)
 
-	def CopyBodyCommand(self, offset: int, command):
-		self._data[4 + offset : 4 + offset + B_COMMAND_STRUCT_SIZE - 4 - offset] = command.to_bytes()[:B_COMMAND_STRUCT_SIZE - 4 - offset]
+	# Cannot use Command as type inference because it does not exist yet
+	def CopyBodyCommand(self, offset: int, command: "Command"):
+		start = 4 + offset
+		length = B_COMMAND_STRUCT_SIZE - start
+		self._data[start:B_COMMAND_STRUCT_SIZE] = command.to_bytes()[:length] # May silently resize _data
 
 	def SetBodyBytes(self, offset: int, data: bytearray):
 		if len(data) + offset > B_COMMAND_STRUCT_SIZE - 4:
@@ -100,21 +124,21 @@ class Command():
 class Connection():
 	socket = None
 
-	_ip: str = ""
-	_port: int = 0
+	ip: str = ""
+	port: int = 0
 	
 	def __init__(self, ip: str, port: int):
-		self._ip = ip
-		self._port = port
+		self.ip = ip
+		self.port = port
 
 	def __del__(self):
 		if self.socket is not None:
 			self.Disconnect()
 
-	def Connect(self, timeout = 10):
+	def Connect(self, timeout: float = 10):
 		self.socket = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
 		self.socket.settimeout(timeout)
-		self.socket.connect((self._ip, self._port))
+		self.socket.connect((self.ip, self.port))
 		return self.socket
 	
 	def Disconnect(self):
@@ -133,24 +157,18 @@ class Connection():
 			raise ConnectionError()
 		self.socket.sendall(command.to_bytes())
 	
-	def ReceiveResponse(self) -> bytes:
+	def ReceiveResponse(self) -> bytearray:
 		if self.socket is None:
 			raise ConnectionError()
 		response = self.socket.recv(B_COMMAND_STRUCT_SIZE)
-		return response
+		return bytearray(response)
 
-	def SendAndReceive(self, command: Command) -> bytes:
+	def SendAndReceive(self, command: Command) -> bytearray:
 		self.SendCommand(command)
 		return self.ReceiveResponse()
 
-# TODO: Could create a universal Command parsing mechanism
-#	The problem is, the service class would have to define a command id to command name connecting table
 
-# Only super-class
-# Contains Command specific declarations
-# Function name constraints:
-# 	Build_<OP>_<CommandName>
-# 	Parse_<OP>_<request OP>_<CommandName>
+# Abstract class
 class Service:
 
 	# Fallback parsers

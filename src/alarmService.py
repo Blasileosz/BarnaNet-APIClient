@@ -1,4 +1,6 @@
-from commonBarnaNet import *
+import enum
+from commonBarnaNet import Service, Command, CommandOP, DeserializeDWORD
+from endpointInfo import explorable
 
 class AlarmService(Service):
 
@@ -9,21 +11,23 @@ class AlarmService(Service):
 	B_ALARM_COMMAND_LIST = 3 # Only get
 	B_ALARM_COMMAND_INSPECT = 4 # Only get
 
-	B_MONDAY = 0b00000010
-	B_TUESDAY = 0b00000100
-	B_WEDNESDAY = 0b00001000
-	B_THURSDAY = 0b00010000
-	B_FRIDAY = 0b00100000
-	B_SATURDAY = 0b01000000
-	B_SUNDAY = 0b00000001
-	B_WEEKDAYS = 0b00111110
-	B_WEEKENDS = 0b01000001
-	B_EVERYDAY = 0b01111111
+	class Weekdays(enum.IntFlag):
+		B_MONDAY = 0b00000010
+		B_TUESDAY = 0b00000100
+		B_WEDNESDAY = 0b00001000
+		B_THURSDAY = 0b00010000
+		B_FRIDAY = 0b00100000
+		B_SATURDAY = 0b01000000
+		B_SUNDAY = 0b00000001
+		B_WEEKDAYS = 0b00111110
+		B_WEEKENDS = 0b01000001
+		B_EVERYDAY = 0b01111111
 
 	B_ALARM_TRIGGER_SUNRISE = 0xFFFFFFFF
 	B_ALARM_TRIGGER_SUNSET = 0xFFFFFFFF - 1
 
 	@staticmethod
+	@explorable("Insert", CommandOP.B_COMMAND_OP_SET, B_ALARM_COMMAND_INSERT)
 	def Build_SET_Insert(hour: int, minute: int, second: int, days: int, insertCommand: Command) -> Command:
 		"""
 		Insert a new alarm.
@@ -37,7 +41,7 @@ class AlarmService(Service):
 		# if not (0 <= hour <= 23) or not (0 <= minute <= 59) or not (0 <= second <= 59):
 		# 	raise ValueError("Invalid time specified")
 		
-		if not (0 <= days <= 0b01111111):
+		if not 0 <= days <= 0b01111111:
 			raise ValueError("Days bitmask must be between 0 and 127")
 
 		command = Command()
@@ -45,7 +49,7 @@ class AlarmService(Service):
 		timepart = AlarmService.GetTimepart(hour, minute, second)
 		
 		command.SetDest(AlarmService.B_COMMAND_DEST_ALARM)
-		command.SetHeader(B_COMMAND_OP_SET, AlarmService.B_ALARM_COMMAND_INSERT)
+		command.SetHeader(CommandOP.B_COMMAND_OP_SET, AlarmService.B_ALARM_COMMAND_INSERT)
 		command.SetBodyDword(0, timepart)
 		command.SetBodyByte(4, days)
 		command.CopyBodyCommand(5, insertCommand)
@@ -53,6 +57,7 @@ class AlarmService(Service):
 		return command
 	
 	@staticmethod
+	@explorable("Remove", CommandOP.B_COMMAND_OP_SET, B_ALARM_COMMAND_REMOVE)
 	def Build_SET_Remove(index: int) -> Command:
 		"""
 		Remove an existing alarm by index.
@@ -62,19 +67,8 @@ class AlarmService(Service):
 
 		cmd = Command()
 		cmd.SetDest(AlarmService.B_COMMAND_DEST_ALARM)
-		cmd.SetHeader(B_COMMAND_OP_SET, AlarmService.B_ALARM_COMMAND_REMOVE)
+		cmd.SetHeader(CommandOP.B_COMMAND_OP_SET, AlarmService.B_ALARM_COMMAND_REMOVE)
 		cmd.SetBodyByte(0, index)
-		return cmd
-
-	@staticmethod
-	def Build_GET_List() -> Command:
-		"""
-		Returns a list of alarms with their index, timepart, and days.
-		Doesn't include the alarm's trigger command. For that please use the Inspect command.
-		"""
-		cmd = Command()
-		cmd.SetDest(AlarmService.B_COMMAND_DEST_ALARM)
-		cmd.SetHeader(B_COMMAND_OP_GET, AlarmService.B_ALARM_COMMAND_LIST)
 		return cmd
 
 	@staticmethod
@@ -105,6 +99,26 @@ class AlarmService(Service):
 		return parsedCommand
 
 	@staticmethod
+	@explorable("List", CommandOP.B_COMMAND_OP_GET, B_ALARM_COMMAND_LIST, Parse_RES_GET_List)
+	def Build_GET_List() -> Command:
+		"""
+		Returns a list of alarms with their index, timepart, and days.
+		Doesn't include the alarm's trigger command. For that please use the Inspect command.
+		"""
+		cmd = Command()
+		cmd.SetDest(AlarmService.B_COMMAND_DEST_ALARM)
+		cmd.SetHeader(CommandOP.B_COMMAND_OP_GET, AlarmService.B_ALARM_COMMAND_LIST)
+		return cmd
+
+	@staticmethod
+	def Parse_RES_GET_Inspect(command: Command) -> str:
+		body = command.GetBodyBytes() # The entire body is the trigger command
+		triggerCommand = Command(body)
+
+		return f"Trigger Command:\nDEST: {triggerCommand.GetDest()}\nOP: {triggerCommand.GetHeaderOP()}\nID: {triggerCommand.GetHeaderID()}\nBody: {triggerCommand.GetBodyBytes().hex().upper()}"
+	
+	@staticmethod
+	@explorable("Inspect", CommandOP.B_COMMAND_OP_GET, B_ALARM_COMMAND_INSPECT, Parse_RES_GET_Inspect)
 	def Build_GET_Inspect(index: int) -> Command:
 		"""
 		Get the trigger command of an alarm by index.
@@ -114,26 +128,20 @@ class AlarmService(Service):
 
 		cmd = Command()
 		cmd.SetDest(AlarmService.B_COMMAND_DEST_ALARM)
-		cmd.SetHeader(B_COMMAND_OP_GET, AlarmService.B_ALARM_COMMAND_INSPECT)
+		cmd.SetHeader(CommandOP.B_COMMAND_OP_GET, AlarmService.B_ALARM_COMMAND_INSPECT)
 		cmd.SetBodyByte(0, index)
 		return cmd
 	
-	@staticmethod
-	def Parse_RES_GET_Inspect(command: Command) -> str:
-		body = command.GetBodyBytes() # The entire body is the trigger command
-		triggerCommand = Command(body)
-
-		return f"Trigger Command:\nDEST: {triggerCommand.GetDest()}\nOP: {triggerCommand.GetHeaderOP()}\nID: {triggerCommand.GetHeaderID()}\nBody: {triggerCommand.GetBodyBytes().hex().upper()}"
+	# Helpers
 
 	@staticmethod
 	def GetLocalTimepart():
-		from datetime import datetime, timezone, timedelta
+		from datetime import datetime
+		#from zoneinfo import ZoneInfo
+		#tz = ZoneInfo("Europe/Budapest")
 
-		# Adjust for docker tz
-		td = timedelta(hours=2)
-		tz = timezone(td)
-
-		now = datetime.now(tz)
+		# Should work inside docker as well, I set the timezone in the Dockerfile
+		now = datetime.now()
 		return now.hour * 3600 + now.minute * 60 + now.second
 
 	@staticmethod
@@ -141,7 +149,7 @@ class AlarmService(Service):
 		return hours * 3600 + minutes * 60 + seconds
 
 	@staticmethod
-	def ParseTimepart(timepart: int) -> tuple:
+	def ParseTimepart(timepart: int) -> tuple[int, int, int]:
 		hours = timepart // 3600
 		minutes = (timepart % 3600) // 60
 		seconds = timepart % 60
@@ -155,7 +163,7 @@ class AlarmService(Service):
 	@staticmethod
 	def ParseDays(days: int) -> str:
 		dayNames = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"]
-		activeDays = []
+		activeDays: list[str] = []
 		for i in range(7):
 			if days & (1 << i):
 				activeDays.append(dayNames[i])
