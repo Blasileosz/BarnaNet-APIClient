@@ -2,20 +2,12 @@ from textual.app import App, ComposeResult
 from textual.widgets import Header, Footer, TabbedContent, TabPane, Collapsible, Rule, Input, TextArea, Static, Label, Button, Switch
 from textual.containers import Horizontal
 from typing import Any
-import asyncio
 import pyperclip
 import commonBarnaNet as bn
 import endpointInfo as ei
 
-import socket
-
 # Textual docs: https://textual.textualize.io/
-
-# TODO: Try Textual workers (https://textual.textualize.io/guide/workers/)
-#	- https://textual.textualize.io/guide/workers/
-#	- Either need to make Connect() and SendAndReceive() async, that would make these functions a hassle to use elsewhere
-#	- Or create a thread worker, that cannot update the UI directly
-# TODO: Create a template class for services and instantiate them in the main compose
+# Textual worker docs: https://textual.textualize.io/guide/workers/
 
 class APIExplorer(App[None]):
 
@@ -25,7 +17,7 @@ class APIExplorer(App[None]):
 	]
 
 	endpoints: dict[int, ei.EndpointInfo] = {}
-	connection: bn.Connection | None = None
+	connection: bn.Connection
 
 	@staticmethod
 	def ElementID(endpointID: int, *idParts: str) -> str:
@@ -51,26 +43,8 @@ class APIExplorer(App[None]):
 
 		return outDict
 
-	# Handle the result of self.connection.Connect
-	def ConnectionCallback(self, future: asyncio.Future[socket.socket]):
-		try:
-			_ = future.result()
-			self.notify("Connected", title="Connection")
-		except Exception as e:
-			self.notify(f"Failed to connect: {e}", severity="error", title="Connection")
-
-	# Run the tcp connection in a background thread to avoid blocking the event loop
-	def ConnectToDevice(self):
-		if self.connection is None:
-			raise ConnectionAbortedError()
-
-		connectionTask = asyncio.create_task(asyncio.to_thread(self.connection.Connect))
-		connectionTask.add_done_callback(self.ConnectionCallback)
-
-		self.notify(f"Connecting to {self.connection.ip}:{self.connection.port}...", title="Connection")
-
 	def __init__(self, BNservices: list[type], ip: str, port: int, **kwargs: Any):
-		# Defer connection until the app is mounted (so it runs in the app's event loop)
+		# Defer connection until the app is mounted
 		self.connection = bn.Connection(ip, port)
 		self.endpoints = self.BuildEndpointsDict(BNservices)
 		
@@ -79,9 +53,30 @@ class APIExplorer(App[None]):
 	def __del__(self):
 		pass
 
+	# Connects to the device in a worker in the background
+	async def ConnectionWorker(self):
+		self.notify(f"Connecting to {self.connection.ip}:{self.connection.port}", title="Connection")
+		try:
+			await self.connection.Connect()
+		except Exception as e:
+			self.notify(f"Failed to connect {str(e)}", severity="error", title="Connection")
+		else:
+			self.notify("Connected", title="Connection")
+
 	# Textual starting point
 	def on_mount(self):
-		self.ConnectToDevice()
+		# Exclusive cancels all running workers in the connection group
+		# Connect in a worker to avoid blocking the app
+		self.run_worker(self.ConnectionWorker, group="connection", exclusive=True)
+
+	# Connect to device when c is pressed (see BINDINGS)
+	def action_connect_to_device(self):
+		self.run_worker(self.ConnectionWorker, group="connection", exclusive=True)
+
+	# Exit when q is pressed (see BINDINGS)
+	async def action_quit_app(self):
+		await self.connection.Disconnect()
+		self.exit()
 
 	# The Textual function that defines the layout of the TUI
 	def compose(self) -> ComposeResult:
@@ -178,13 +173,10 @@ class APIExplorer(App[None]):
 		
 		return command
 	
-	# Handle the result of the command transaction
-	def TransactionCallback(self, future: asyncio.Future[tuple[bytearray, int]]):
-		try:
-			(responseBytes, endpointID) = future.result()
-		except Exception as e:
-			self.notify(f"Transaction failed: {e}", severity="error", title="Transaction")
-			return
+	# Show the result of the command transaction
+	# Runs in a worker
+	# Workers are thread safe!
+	def ShowResponse(self, responseBytes: bytearray, endpointID: int):
 
 		responseCommand = bn.Command(responseBytes)
 
@@ -210,13 +202,14 @@ class APIExplorer(App[None]):
 			parsedError = endpointInfo.parser_err(responseCommand)
 			responseTextStatic.update(f"Error:\n{str(parsedError)}")
 
-	# Separate thread function, because the callback needs the endpointID for updating the UI
-	def CommandTransactionThread(self, command: bn.Command, endpointID: int):
-		if self.connection is None:
-			raise ConnectionAbortedError()
-
-		responseBytes = self.connection.SendAndReceive(command)
-		return responseBytes, endpointID
+	# Runs transaction in a worker in the background
+	async def CommandTransactionWorker(self, command: bn.Command, endpointID: int):
+		try:
+			responseBytes = await self.connection.SendAndReceive(command)
+		except Exception as e:
+			self.notify(f"Transaction failed: {str(e)}", severity="error", title="Transaction")
+			return
+		self.ShowResponse(responseBytes, endpointID)
 
 	# Textual button press handler, called when any button is pressed
 	# Only handles the three action buttons and nothing else, if we create more buttons, we need to rethink this
@@ -238,9 +231,9 @@ class APIExplorer(App[None]):
 			return
 
 		if action == "SEND":
-			# Send the command in a background thread to avoid blocking the event loop
-			transactionTask = asyncio.create_task(asyncio.to_thread(self.CommandTransactionThread, command, endpointID))
-			transactionTask.add_done_callback(self.TransactionCallback)
+			# Send the command in a worker to avoid blocking the event loop
+			# Non-exclusive, the Connection's lock allows commands to pile up in a queue
+			self.run_worker(self.CommandTransactionWorker(command, endpointID), group="transaction", exclusive=False)
 
 		elif action == "COPY":
 			# https://pyperclip.readthedocs.io/en/latest/index.html#not-implemented-error
@@ -252,11 +245,3 @@ class APIExplorer(App[None]):
 		elif action == "SHOW":
 			self.query_one(self.QElementID(endpointID, "commandCollapsible"), Collapsible).collapsed = False
 			self.query_one(self.QElementID(endpointID, "commandBytes"), Static).update(repr(command))
-
-	# Exit when q is pressed (see BINDINGS)
-	def action_quit_app(self):
-		self.exit()
-
-	# Connect to device when c is pressed (see BINDINGS)
-	def action_connect_to_device(self):
-		self.ConnectToDevice()

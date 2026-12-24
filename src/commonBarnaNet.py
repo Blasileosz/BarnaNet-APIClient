@@ -1,5 +1,5 @@
 import enum
-import socket
+import asyncio
 
 def SerializeDWORD(n: int, signed: bool = False) -> list[int]:
 	return [int(i) for i in n.to_bytes(4, byteorder='big', signed=signed)]
@@ -122,50 +122,79 @@ class Command():
 
 
 class Connection():
-	socket = None
+	ip: str
+	port: int
+	timeout: float
 
-	ip: str = ""
-	port: int = 0
-	
-	def __init__(self, ip: str, port: int):
+	# asyncio handles TCP connections as byte streams, thus it gives these to interact with it
+	_reader: asyncio.StreamReader | None = None
+	_writer: asyncio.StreamWriter | None = None
+	_lock: asyncio.Lock
+
+	def __init__(self, ip: str, port: int, timeout: float = 10):
 		self.ip = ip
 		self.port = port
+		self.timeout = timeout
+		self._reader: asyncio.StreamReader | None = None
+		self._writer: asyncio.StreamWriter | None = None
+		self._lock = asyncio.Lock()
 
-	def __del__(self):
-		if self.socket is not None:
-			self.Disconnect()
+	async def Connect(self) -> None:
+		await self.Disconnect()
 
-	def Connect(self, timeout: float = 10):
-		self.socket = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
-		self.socket.settimeout(timeout)
-		self.socket.connect((self.ip, self.port))
-		return self.socket
-	
-	def Disconnect(self):
-		if self.socket is not None:
-			self.socket.close()
+		# Use asyncio.wait_for to set a timeout
+		self._reader, self._writer = await asyncio.wait_for(
+			asyncio.open_connection(self.ip, self.port), self.timeout
+			)
+
+	async def Disconnect(self) -> None:
+		if self._writer is not None:
+			self._writer.close()
+			await self._writer.wait_closed()
+		self._writer = None
+		self._reader = None
 
 	def IsAlive(self) -> bool:
-		if self.socket is None:
-			return False
-		data = self.socket.recv(1, socket.MSG_PEEK | socket.MSG_DONTWAIT)
-		# Empty means the connection is closed
-		return data == b''
+		return (
+			self._writer is not None
+			and self._reader is not None
+			and not self._writer.is_closing()
+			and not self._reader.at_eof()
+			)
 
-	def SendCommand(self, command: Command) -> None:
-		if self.socket is None:
-			raise ConnectionError()
-		self.socket.sendall(command.to_bytes())
-	
-	def ReceiveResponse(self) -> bytearray:
-		if self.socket is None:
-			raise ConnectionError()
-		response = self.socket.recv(B_COMMAND_STRUCT_SIZE)
+	async def SendCommand(self, command: Command) -> None:
+		if not self.IsAlive():
+			raise ConnectionError("Not connected")
+		
+		assert self._writer is not None # Shuts up Pylance
+		self._writer.write(command.to_bytes()) # write(n) submits the data to the transport layer and returns immediately
+		await asyncio.wait_for(self._writer.drain(), self.timeout) # dain() is needed to make sure the data is sent
+
+	async def ReceiveResponse(self) -> bytearray:
+		if not self.IsAlive():
+			raise ConnectionError("Not connected")
+
+		assert self._reader is not None # Shuts up Pylance
+		# Regular recv(n) doesn't stich together frames
+		response = await asyncio.wait_for(self._reader.readexactly(B_COMMAND_STRUCT_SIZE), self.timeout)
 		return bytearray(response)
 
-	def SendAndReceive(self, command: Command) -> bytearray:
-		self.SendCommand(command)
-		return self.ReceiveResponse()
+	async def SendAndReceive(self, command: Command) -> bytearray:
+		if not self.IsAlive():
+			raise ConnectionError("Not connected")
+
+		# Only allow one transaction at a time, otherwise the responses may get mixed up
+		await self._lock.acquire()
+		
+		try:
+			await self.SendCommand(command)
+			response = await self.ReceiveResponse()
+		except (TimeoutError, asyncio.IncompleteReadError) as e:
+			raise ConnectionError(f"Transaction failed: {str(e)}")
+		finally:
+			self._lock.release()
+
+		return bytearray(response)
 
 
 # Abstract class

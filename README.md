@@ -7,7 +7,7 @@
 		- It has helper functions to get and set the header fields and to get and set the body bytes
 		- It can convert itself to and from bytes
 
-	- The `Connection` class is a TCP client
+	- The `Connection` class is an async TCP client
 
 	- The `Service` class is a super-class for all services
 		- Each service should implement static methods to build and parse commands
