@@ -12,9 +12,9 @@
 	- The `Service` class is a super-class for all services
 		- Each service should implement static methods to build and parse commands
 		- The function naming convention is `Build_<OP>_<CommandName>` and `Parse_<OP>_<request OP>_<CommandName>` (Both GET and SET can have individual response and error parsers)
-		- The `Build_` functions should return a `Command` object
-		- The `Parse_RES_` function should return a string representation of the response
-		- The `Parse_ERR_` function should return a string representation of the error
+		- A `Build_` function should build and return a `Command` object using the provided parameters
+		- The `Parse_RES_` and `Parse_ERR_` functions, given a command as parameter, should return a type that represents the response or error data structure as string
+			- The explorer calls `str(parsed)` on the returned object to display the response in the TUI
 
 ## Explorer
 - A simple TUI explorer to test the API endpoints

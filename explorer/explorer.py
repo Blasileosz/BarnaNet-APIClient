@@ -16,7 +16,7 @@ class APIExplorer(App[None]):
 		("c", "connect_to_device", "Connect to Device"),
 	]
 
-	endpoints: dict[int, ei.EndpointInfo] = {}
+	endpoints: dict[int, ei.EndpointInfo]
 	connection: bn.Connection
 
 	@staticmethod
@@ -196,11 +196,11 @@ class APIExplorer(App[None]):
 		endpointInfo = self.endpoints[endpointID]
 		if responseCommand.GetHeaderOP() == bn.CommandOP.B_COMMAND_OP_RES:
 			parsedResponse = endpointInfo.parser_res(responseCommand)
-			responseTextStatic.update(f"Response:\n{str(parsedResponse)}")
+			responseTextStatic.update(str(parsedResponse))
 		
 		elif responseCommand.GetHeaderOP() == bn.CommandOP.B_COMMAND_OP_ERR:
 			parsedError = endpointInfo.parser_err(responseCommand)
-			responseTextStatic.update(f"Error:\n{str(parsedError)}")
+			responseTextStatic.update(f"ERROR: {str(parsedError)}")
 
 	# Runs transaction in a worker in the background
 	async def CommandTransactionWorker(self, command: bn.Command, endpointID: int):

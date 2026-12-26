@@ -1,5 +1,6 @@
 import enum
-from commonBarnaNet import Service, Command, CommandOP, DeserializeWORD
+from dataclasses import dataclass
+from commonBarnaNet import Service, Command, CommandOP, Color, DeserializeWORD
 from endpointInfo import explorable
 
 class LedControllerService(Service):
@@ -30,8 +31,18 @@ class LedControllerService(Service):
 		cmd.SetBodyWord(1, speed)
 		return cmd
 
+	@dataclass(frozen=True)
+	class StateDTO:
+		isOn: bool
+		functionID: int
+		functionSpeed: int
+		color: Color
+
+		def __str__(self) -> str:
+			return f"Light is {"on" if self.isOn else "off"} on function {self.functionID} ({self.functionSpeed} ms) or color {str(self.color)}"
+
 	@staticmethod
-	def Parse_RES_GET_State(command: Command) -> str:
+	def Parse_RES_GET_State(command: Command) -> StateDTO:
 		body = command.GetBodyBytes()
 
 		isOn = bool(body[0])
@@ -41,7 +52,7 @@ class LedControllerService(Service):
 		green = body[5]
 		blue = body[6]
 
-		return f"Light is {"on" if isOn else "off"} on function {functionID} ({functionSpeed}ms) or color ({red}, {green}, {blue})"
+		return LedControllerService.StateDTO(isOn, functionID, functionSpeed, Color(red, green, blue))
 
 	@staticmethod
 	@explorable("State", CommandOP.B_COMMAND_OP_GET, B_LED_COMMAND_STATE, Parse_RES_GET_State)

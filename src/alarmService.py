@@ -1,4 +1,5 @@
 import enum
+from dataclasses import dataclass
 from commonBarnaNet import Service, Command, CommandOP, DeserializeDWORD
 from endpointInfo import explorable
 
@@ -71,32 +72,49 @@ class AlarmService(Service):
 		cmd.SetBodyByte(0, index)
 		return cmd
 
+	@dataclass(frozen=True)
+	class AlarmTriggerDTO:
+		timepart: int
+		days: int
+
+		def __str__(self) -> str:
+			parsedTimepart = ""
+			if self.timepart == AlarmService.B_ALARM_TRIGGER_SUNRISE:
+				parsedTimepart = "Sunrise"
+			elif self.timepart == AlarmService.B_ALARM_TRIGGER_SUNSET:
+				parsedTimepart = "Sunset"
+			else:
+				parsedTimepart = AlarmService.FormatTimepart(self.timepart)
+
+			return f"Alarm triggers at: {parsedTimepart} on {AlarmService.ParseDays(self.days)}"
+
+	@dataclass(frozen=True)
+	class AlarmTriggerListDTO:
+		alarmList: list["AlarmService.AlarmTriggerDTO"]
+
+		def __str__(self) -> str:
+			if len(self.alarmList) == 0:
+				return "No alarms set."
+
+			out = ""
+			for i, alarm in enumerate(self.alarmList):
+				out += f"#{i} {str(alarm)}\n"
+			return out
+
 	@staticmethod
-	def Parse_RES_GET_List(command: Command) -> str:
+	def Parse_RES_GET_List(command: Command) -> AlarmTriggerListDTO:
 		body = command.GetBodyBytes()
 		count = body[0]
-		parsedCommand = ""
-		offset = 1
 
-		if count == 0:
-			return "No alarms set."
-
+		alarmList: list[AlarmService.AlarmTriggerDTO] = []
 		for i in range(count):
+			offset = 1 + i * 5
 			timepart = DeserializeDWORD(body[offset : offset + 4])
 			days = body[offset + 4]
 
-			parsedTimepart = ""
-			if timepart == AlarmService.B_ALARM_TRIGGER_SUNRISE:
-				parsedTimepart = "Sunrise"
-			elif timepart == AlarmService.B_ALARM_TRIGGER_SUNSET:
-				parsedTimepart = "Sunset"
-			else:
-				parsedTimepart = AlarmService.FormatTimepart(timepart)
-	
-			parsedCommand += f"Alarm #{i} triggers at: {parsedTimepart} on {AlarmService.ParseDays(days)}\n"
+			alarmList.append(AlarmService.AlarmTriggerDTO(timepart, days))
 
-			offset += 5
-		return parsedCommand
+		return AlarmService.AlarmTriggerListDTO(alarmList)
 
 	@staticmethod
 	@explorable("List", CommandOP.B_COMMAND_OP_GET, B_ALARM_COMMAND_LIST, Parse_RES_GET_List)
@@ -110,12 +128,18 @@ class AlarmService(Service):
 		cmd.SetHeader(CommandOP.B_COMMAND_OP_GET, AlarmService.B_ALARM_COMMAND_LIST)
 		return cmd
 
+	@dataclass(frozen=True)
+	class AlarmTriggerCommandDTO:
+		triggerCommand: Command
+
+		def __str__(self) -> str:
+			return f"Trigger Command:\nDEST: {self.triggerCommand.GetDest()}\nOP: {self.triggerCommand.GetHeaderOP()}\nID: {self.triggerCommand.GetHeaderID()}\nBody: {self.triggerCommand.GetBodyBytes().hex().upper()}"
+
 	@staticmethod
-	def Parse_RES_GET_Inspect(command: Command) -> str:
+	def Parse_RES_GET_Inspect(command: Command) -> AlarmTriggerCommandDTO:
 		body = command.GetBodyBytes() # The entire body is the trigger command
 		triggerCommand = Command(body)
-
-		return f"Trigger Command:\nDEST: {triggerCommand.GetDest()}\nOP: {triggerCommand.GetHeaderOP()}\nID: {triggerCommand.GetHeaderID()}\nBody: {triggerCommand.GetBodyBytes().hex().upper()}"
+		return AlarmService.AlarmTriggerCommandDTO(triggerCommand)
 	
 	@staticmethod
 	@explorable("Inspect", CommandOP.B_COMMAND_OP_GET, B_ALARM_COMMAND_INSPECT, Parse_RES_GET_Inspect)

@@ -1,3 +1,4 @@
+from dataclasses import dataclass
 from commonBarnaNet import Service, Command, CommandOP, DeserializeDWORD
 from endpointInfo import explorable
 
@@ -11,8 +12,17 @@ class DeviceAdminService(Service):
 	B_DEVICEADMIN_COMMAND_PROJECTINFO = 1 # Only get
 	B_DEVICEADMIN_COMMAND_SETNAME = 2 # Only set
 
+	@dataclass(frozen=True)
+	class DeviceInfoDTO:
+		deviceName: str
+		currentTime: str
+		freeHeap: int
+
+		def __str__(self) -> str:
+			return f"Device Name: {self.deviceName}\nCurrent Time: {self.currentTime}\nFree Heap: {self.freeHeap} bytes"
+
 	@staticmethod
-	def Parse_RES_GET_DeviceInfo(command: Command) -> str:
+	def Parse_RES_GET_DeviceInfo(command: Command) -> DeviceInfoDTO:
 		body = command.GetBodyBytes()
 		offset = 0
 
@@ -25,7 +35,7 @@ class DeviceAdminService(Service):
 		freeHeap = DeserializeDWORD(body[offset : offset + 4])
 		offset += 4
 
-		return f"Device Name: {deviceName}\nCurrent Time: {currentTime}\nFree Heap: {freeHeap} bytes"
+		return DeviceAdminService.DeviceInfoDTO(deviceName, currentTime, freeHeap)
 
 	@staticmethod
 	@explorable("Device info", CommandOP.B_COMMAND_OP_GET, B_DEVICEADMIN_COMMAND_DEVICEINFO, Parse_RES_GET_DeviceInfo)
@@ -40,8 +50,17 @@ class DeviceAdminService(Service):
 		command.SetHeader(CommandOP.B_COMMAND_OP_GET, DeviceAdminService.B_DEVICEADMIN_COMMAND_DEVICEINFO)
 		return command
 
+	@dataclass(frozen=True)
+	class ProjectInfoDTO:
+		idfVersion: str
+		projectName: str
+		version: str
+
+		def __str__(self) -> str:
+			return f"IDF Version: {self.idfVersion}\nProject Name: {self.projectName}\nVersion: {self.version}"
+
 	@staticmethod
-	def Parse_RES_GET_ProjectInfo(command: Command) -> str:
+	def Parse_RES_GET_ProjectInfo(command: Command) -> ProjectInfoDTO:
 		body = command.GetBodyBytes()
 		offset = 0
 
@@ -54,7 +73,7 @@ class DeviceAdminService(Service):
 		version = body[offset : offset + 32].decode('utf-8')
 		offset += 32
 
-		return f"IDF Version: {idfVersion}\nProject Name: {projectName}\nVersion: {version}"
+		return DeviceAdminService.ProjectInfoDTO(idfVersion, projectName, version)
 	
 	@staticmethod
 	@explorable("Project info", CommandOP.B_COMMAND_OP_GET, B_DEVICEADMIN_COMMAND_PROJECTINFO, Parse_RES_GET_ProjectInfo)

@@ -1,5 +1,6 @@
 import enum
-from commonBarnaNet import Service, Command, CommandOP, DeserializeDWORD
+from dataclasses import dataclass
+from commonBarnaNet import Service, Command, CommandOP, Color, DeserializeDWORD
 from endpointInfo import explorable
 
 class HarryClockerService(Service):
@@ -17,19 +18,42 @@ class HarryClockerService(Service):
 		B_CLOCKER_FUNCTION_CLOCK_SHAPE = 2
 		B_CLOCKER_FUNCTION_CLOCK_DIGIT = 3
 
+	@dataclass(frozen=True)
+	class StateDTO:
+		functionID: int
+		functionSpeed: int
+		brightness: int
+		primaryColor: Color
+		secondaryColor: Color
+		tetriaryColor: Color
+		quaternaryColor: Color
+		quinaryColor: Color
+
+		def __str__(self) -> str:
+			out  = f"Function ID: {self.functionID} ({HarryClockerService.Functions(self.functionID).name})\n"
+			out += f"Function Speed: {self.functionSpeed} ms\n"
+			out += f"Brightness: {self.brightness}\n"
+			out += f"Primary Color: {str(self.primaryColor)}\n"
+			out += f"Secondary Color: {str(self.secondaryColor)}\n"
+			out += f"Tetriary Color: {str(self.tetriaryColor)}\n"
+			out += f"Quaternary Color: {str(self.quaternaryColor)}\n"
+			out += f"Quinary Color: {str(self.quinaryColor)}"
+			return out
+
 	@staticmethod
-	def Parse_RES_GET_State(command: Command) -> str:
+	def Parse_RES_GET_State(command: Command) -> StateDTO:
 		body = command.GetBodyBytes()
 
-		state  = f"Function ID: {body[0]} ({HarryClockerService.Functions(body[0]).name})\n"
-		state += f"Function Speed: {DeserializeDWORD(body[1:5])} ms\n"
-		state += f"Brightness: {body[5]}\n"
-		state += f"Primary Color: ({body[6]}, {body[7]}, {body[8]})\n"
-		state += f"Secondary Color: ({body[9]}, {body[10]}, {body[11]})\n"
-		state += f"Tetriary Color: ({body[12]}, {body[13]}, {body[14]})\n"
-		state += f"Quaternary Color: ({body[15]}, {body[16]}, {body[17]})\n"
-		state += f"Quinary Color: ({body[18]}, {body[19]}, {body[20]})"
-		return state
+		functionID = body[0]
+		functionSpeed = DeserializeDWORD(body[1:5])
+		brightness = body[5]
+		primaryColor = Color(body[6], body[7], body[8])
+		secondaryColor = Color(body[9], body[10], body[11])
+		tetriaryColor = Color(body[12], body[13], body[14])
+		quaternaryColor = Color(body[15], body[16], body[17])
+		quinaryColor = Color(body[18], body[19], body[20])
+
+		return HarryClockerService.StateDTO(functionID, functionSpeed, brightness, primaryColor, secondaryColor, tetriaryColor, quaternaryColor, quinaryColor)
 
 	@staticmethod
 	@explorable("State", CommandOP.B_COMMAND_OP_GET, B_CLOCKER_COMMAND_STATE, Parse_RES_GET_State)
@@ -73,7 +97,7 @@ class HarryClockerService(Service):
 		cmd.SetBodyByte(13, quinaryGreen)
 		cmd.SetBodyByte(14, quinaryBlue)
 		return cmd
-	
+
 	@staticmethod
 	@explorable("Brightness", CommandOP.B_COMMAND_OP_SET, B_CLOCKER_COMMAND_BRIGHTNESS)
 	def Build_SET_Brightness(brightness: int) -> Command:

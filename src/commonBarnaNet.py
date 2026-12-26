@@ -1,3 +1,4 @@
+from dataclasses import dataclass
 import enum
 import asyncio
 
@@ -39,7 +40,7 @@ B_PLACEHOLDER_TID = 0 # No need to send the transmission ID field in the tcp mes
 
 B_COMMAND_STRUCT_SIZE = 128
 
-class Command():
+class Command:
 	_data: bytearray
 
 	def __init__(self, data: bytearray = bytearray(B_COMMAND_STRUCT_SIZE)):
@@ -121,7 +122,7 @@ class Command():
 		return str(self._data.hex().upper())
 
 
-class Connection():
+class Connection:
 	ip: str
 	port: int
 	timeout: float
@@ -212,3 +213,12 @@ class Service:
 		body = command.GetBodyBytes()
 		statusText = body.decode('utf-8', errors='ignore').strip('\x00')
 		return statusText
+
+@dataclass()
+class Color:
+	red: int
+	green: int
+	blue: int
+
+	def __str__(self) -> str:
+		return f"({self.red}, {self.green}, {self.blue})"

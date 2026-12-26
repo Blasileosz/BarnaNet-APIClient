@@ -1,5 +1,5 @@
 from dataclasses import dataclass
-from typing import Callable
+from typing import Callable, Any
 import inspect
 import commonBarnaNet as bn
 
@@ -20,8 +20,8 @@ class EndpointInfo:
 	commandID: int
 	parameters: list[ParameterInfo]
 	builder: Callable[..., bn.Command]
-	parser_res: Callable[[bn.Command], str]
-	parser_err: Callable[[bn.Command], str]
+	parser_res: Callable[[bn.Command], Any]
+	parser_err: Callable[[bn.Command], Any]
 
 # EXPERIMENTAL, not used in the system
 # https://docs.python.org/3/library/typing.html#typing.Annotated
@@ -42,8 +42,8 @@ def explorable(
 		title: str,
 		op: bn.CommandOP,
 		commandID: int,
-		parser_res: Callable[[bn.Command], str] = bn.Service.Parse_RES,
-		parser_err: Callable[[bn.Command], str] = bn.Service.Parse_ERR
+		parser_res: Callable[[bn.Command], Any] = bn.Service.Parse_RES,
+		parser_err: Callable[[bn.Command], Any] = bn.Service.Parse_ERR
 	):
 	
 	def wrapper(fn: Callable[..., bn.Command]) -> Callable[..., bn.Command]:
